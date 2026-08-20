@@ -1,0 +1,87 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: url-shortener-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:url_shortener}
+    username: ${DB_USERNAME:shortener_app}
+    password: ${DB_PASSWORD:changeme_local_only}
+    hikari:
+      pool-name: url-shortener-pool
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      connection-timeout: 5000
+
+  jpa:
+    # Flyway owns the schema; Hibernate only validates it matches the entities.
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        format_sql: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2000ms
+      connect-timeout: 2000ms
+
+app:
+  base-url: ${APP_BASE_URL:http://localhost:8080}
+  shortcode:
+    length: ${SHORTCODE_LENGTH:7}
+    max-generation-attempts: ${SHORTCODE_MAX_ATTEMPTS:5}
+  jwt:
+    issuer: ${JWT_ISSUER:url-shortener-service}
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES:60}
+    # HMAC secret used both to sign (JwtIssuer) and verify (JwtDecoderConfig) tokens.
+    # Spring Boot has no autoconfiguration for symmetric-secret JWT decoding - only
+    # jwk-set-uri/issuer-uri/public-key-location - so the JwtDecoder bean is built by
+    # hand from this value. Must be at least 32 bytes (HS256 minimum key length) and
+    # MUST be overridden via JWT_SECRET outside local dev.
+    secret: ${JWT_SECRET:local-dev-only-secret-key-please-override-in-real-envs}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  cache:
+    ttl-millis: ${CACHE_TTL_MS:3600000}
+  rate-limit:
+    # Per-caller requests/minute, fixed window. Authenticated calls are keyed by JWT
+    # subject; everything else (including the public redirect endpoint) by client IP.
+    authenticated-per-minute: ${RATE_LIMIT_AUTHENTICATED_PER_MINUTE:60}
+    anonymous-per-minute: ${RATE_LIMIT_ANONYMOUS_PER_MINUTE:30}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+  health:
+    redis:
+      enabled: true
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} traceId=%X{traceId:-} - %msg%n"
+  level:
+    root: INFO
+    com.example.shortener: ${APP_LOG_LEVEL:INFO}
+    org.springframework.security: ${SECURITY_LOG_LEVEL:WARN}
