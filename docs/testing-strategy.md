@@ -1,6 +1,6 @@
 # Testing Strategy
 
-62 tests, three tiers, zero use of H2 anywhere (the assessment explicitly called out not
+66 tests, three tiers, zero use of H2 anywhere (the assessment explicitly called out not
 relying solely on an in-memory substitute). Verified by actually running
 `./gradlew clean test` in this session — see [`final-engineering-summary.md`](final-engineering-summary.md)
 for the raw result.
@@ -72,6 +72,51 @@ exception mappers, a few config classes with no branching logic to cover).
 ## Running the suite
 
 ```bash
-./gradlew clean test    # requires Docker (Testcontainers)
-./gradlew build         # test + assemble + jacocoTestReport
+./gradlew clean test         # requires Docker (Testcontainers)
+./gradlew checkstyleMain     # static analysis, see "Quality-gate model" below
+./gradlew build              # check (checkstyleMain + test) + assemble + jacocoTestReport
 ```
+
+`./gradlew build` already runs `checkstyleMain` and `test` via its dependency on `check` — the
+three commands above are shown separately because that's how CI runs them (as distinct,
+individually-reportable steps), not because they're three independent things to remember to
+run by hand.
+
+## Quality-gate model
+
+```text
+Code / AI-assisted change
+  ↓
+Compile                        (./gradlew compileJava)
+  ↓
+Static/lint analysis           (./gradlew checkstyleMain — Checkstyle, project-specific ruleset)
+  ↓
+Unit tests                     (Tier 1 above)
+  ↓
+Integration tests              (Tier 3 above — Testcontainers, real Postgres/Redis)
+  ↓
+Security-focused tests/review  (Tier 2 above + SecurityLockdownIntegrationTest + manual review)
+  ↓
+Performance smoke validation   (scripts/performance-smoke-test.sh — see performance-validation.md)
+  ↓
+Engineer review/sign-off       (see ai-engineering-log.md "Engineer Approval and Human Sign-Off")
+```
+
+### Automated gates
+Compile, Checkstyle (`checkstyleMain`), the full test suite (`test` — all three tiers above),
+and coverage reporting (`jacocoTestReport`) all run automatically via `./gradlew build`, and
+in CI on every push/PR to `main` (see [`.github/workflows/build.yml`](../.github/workflows/build.yml)).
+
+### Human review gates
+Security/risk review and engineer sign-off (see
+[`ai-engineering-log.md`](ai-engineering-log.md#engineer-approval-and-human-sign-off) for the
+specific change categories this applies to) are **not** automated — they are manual
+engineering judgment calls made during this project's development, not something a CI badge
+can certify. The performance smoke test
+([`performance-validation.md`](performance-validation.md)) is also deliberately **not** a
+mandatory CI gate: it's a local, manual engineering signal, not deterministic enough across
+GitHub-hosted runner hardware to treat as a pass/fail check (see that document for why).
+
+Nothing above is claimed as an automated gate unless it is actually wired into
+`./gradlew build` or the CI workflow — the performance smoke test and the human-review steps
+are explicitly listed as manual/local specifically because they are not automated.

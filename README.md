@@ -27,6 +27,7 @@ This project also demonstrates AI-assisted software engineering: the assessment 
 - [Future Improvements](#future-improvements)
 - [Representative AI-Assisted Engineering Examples](#representative-ai-assisted-engineering-examples)
 - [How AI Assistance Was Used](#how-ai-assistance-was-used)
+- [Secure AI Usage & Human Sign-Off](#secure-ai-usage--human-sign-off)
 
 ## Overview
 
@@ -102,6 +103,7 @@ This README covers the essentials (setup, API, key decisions). The `docs/` direc
 | [`docs/testing-strategy.md`](docs/testing-strategy.md) | Test tiers, what's covered, coverage numbers |
 | [`docs/risks-and-tradeoffs.md`](docs/risks-and-tradeoffs.md) | Decision / benefit / risk / production-evolution table |
 | [`docs/limitations.md`](docs/limitations.md) | What was intentionally left out and why |
+| [`docs/performance-validation.md`](docs/performance-validation.md) | Local redirect-path smoke test methodology and actual results (not a production benchmark) |
 | [`docs/final-engineering-summary.md`](docs/final-engineering-summary.md) | The full picture in one document |
 
 ## Assumptions
@@ -356,7 +358,7 @@ Verified with a dedicated integration test (`RedisFallbackIntegrationTest`) that
 
 ## Testing Strategy
 
-62 tests, three tiers (see [`docs/testing-strategy.md`](docs/testing-strategy.md) for the full per-class breakdown and current coverage numbers):
+66 tests, three tiers (see [`docs/testing-strategy.md`](docs/testing-strategy.md) for the full per-class breakdown and current coverage numbers):
 
 **Unit (Mockito, no Spring context)**
 - `ShortCodeGeneratorTest` - length, charset, distinctness across 1000 samples.
@@ -373,18 +375,21 @@ These use `SecurityMockMvcRequestPostProcessors.jwt()` to stand in for a decoded
 - `UrlLifecycleIntegrationTest` - full create → redirect (cache miss then cache hit) → analytics → delete → post-delete redirect (404) lifecycle, driven through `MockMvc` with a **genuinely signed JWT** from the real `JwtIssuer` bean and a real Redis container, exercising the entire stack including the actual security filter chain and `JwtDecoder`.
 - `RedisFallbackIntegrationTest` - same create+redirect flow with Redis pointed at an unreachable port, proving the fallback claim in [Caching Strategy](#caching-strategy) rather than just asserting it in prose.
 
-Run everything: `./gradlew test` (requires Docker for Testcontainers). All 62 tests pass; the app was also manually smoke-tested end-to-end against `docker compose up -d` + `./gradlew bootRun` (auth, create, redirect, details, analytics, cross-user delete rejection, delete, post-delete 404, invalid-scheme rejection, actuator lockdown, graceful shutdown on `SIGTERM`).
+Run everything: `./gradlew test` (requires Docker for Testcontainers). All 66 tests pass; the app was also manually smoke-tested end-to-end against `docker compose up -d` + `./gradlew bootRun` (auth, create, redirect, details, analytics, cross-user delete rejection, delete, post-delete 404, invalid-scheme rejection, actuator lockdown, graceful shutdown on `SIGTERM`).
 
 ## Quality Commands
 
 ```bash
-./gradlew clean test    # unit + controller-security + Testcontainers integration tests
-./gradlew build         # test + assemble + JaCoCo coverage report
+./gradlew clean test        # unit + controller-security + Testcontainers integration tests
+./gradlew checkstyleMain    # static analysis (project-specific ruleset, main sources only)
+./gradlew build             # check (checkstyleMain + test) + assemble + JaCoCo coverage report
 ```
 
-`./gradlew build` runs `jacocoTestReport` (wired via `finalizedBy` on the `test` task) and produces an HTML/XML coverage report at `build/reports/jacoco/test/html/index.html`. No numeric coverage threshold is enforced — see [`docs/testing-strategy.md`](docs/testing-strategy.md) for the current numbers and the reasoning for not gating on an arbitrary target. Checkstyle/SpotBugs/OWASP Dependency-Check were evaluated and deliberately not added, to avoid destabilizing the build for marginal benefit at this project's size; see [`docs/risks-and-tradeoffs.md`](docs/risks-and-tradeoffs.md).
+`./gradlew build` runs `jacocoTestReport` (wired via `finalizedBy` on the `test` task) and produces an HTML/XML coverage report at `build/reports/jacoco/test/html/index.html`. No numeric coverage threshold is enforced — see [`docs/testing-strategy.md`](docs/testing-strategy.md) for the current numbers and the reasoning for not gating on an arbitrary target. Checkstyle was added with a small, project-specific ruleset ([`config/checkstyle/checkstyle.xml`](config/checkstyle/checkstyle.xml) — unused/wildcard/redundant imports, empty catch blocks, tabs, trailing newline) rather than an off-the-shelf strict style guide, specifically to avoid hundreds of cosmetic violations against this codebase's existing style; it currently passes with 0 violations. SpotBugs/OWASP Dependency-Check were evaluated and not added, for the same "avoid destabilizing the build for marginal benefit at this project's size" reasoning; see [`docs/risks-and-tradeoffs.md`](docs/risks-and-tradeoffs.md).
 
-**Automated quality gate:** [`.github/workflows/build.yml`](.github/workflows/build.yml) runs `./gradlew clean test` and `./gradlew build` on every push/PR to `main`, on a GitHub-hosted runner with Docker preinstalled (Testcontainers works with no extra service configuration). The workflow fails the run if either command fails - not executed against a live GitHub Actions run as part of this pass (this directory isn't pushed to a remote yet), but its commands are the exact ones validated locally in this session.
+A local performance smoke test for the redirect path is also available (not part of the automated gate — see below): `./scripts/performance-smoke-test.sh`. Full methodology and actual captured results: [`docs/performance-validation.md`](docs/performance-validation.md).
+
+**Automated quality gate:** [`.github/workflows/build.yml`](.github/workflows/build.yml) runs Checkstyle, the full test suite, and the build on every push/PR to `main`, on a GitHub-hosted runner with Docker preinstalled (Testcontainers works with no extra service configuration). The workflow fails the run if any step fails. The performance smoke test is deliberately **not** part of this automated gate — see [`docs/testing-strategy.md`](docs/testing-strategy.md#quality-gate-model) for why (not deterministic enough across shared CI runner hardware to treat as pass/fail), and [`docs/ai-engineering-log.md`](docs/ai-engineering-log.md#engineer-approval-and-human-sign-off) for which gates are automated versus manual engineer review.
 
 ## Greenfield Implementation
 
@@ -464,3 +469,9 @@ Both of these are exactly the class of bug that "looks right" in a code review b
 **Refactoring.** Mid-build, the initial `spring.cache.type: redis` + `@Cacheable`-based caching plan was abandoned in favor of an explicit `UrlCacheService` once it became clear the "gracefully fall back to Postgres if Redis is down" requirement needed custom failure handling that fights the declarative annotation model. *Engineering decision:* this was a judgment call made and explained in real time (see [Caching Strategy](#caching-strategy)), not left as leftover dead configuration - the unused `spring.cache.*` block was removed from `application.yml` rather than left stale.
 
 **Documentation.** This README was generated by Claude summarizing decisions actually made during the build (verified against the real final code, not aspirational descriptions of a plan) rather than written before the code existed.
+
+## Secure AI Usage & Human Sign-Off
+
+AI assistance in this project was restricted to source code, synthetic/local test data, architecture reasoning, documentation, and development artifacts appropriate for the assessment. Production credentials, customer data, and proprietary production datasets were not intentionally supplied to the AI assistant, and application secrets stay externalized via environment variables rather than embedded in prompts or committed source (see [Security Decisions](#security-decisions)).
+
+AI-generated changes were treated as candidate output, not trusted output - every change went through `Requirement → Engineer analysis → Task definition → AI assistance → Candidate change → Automated validation → Security/risk review → Engineer sign-off → Accepted change`, with high-impact categories (auth, JWT config, schema changes, API contracts, transaction/concurrency behavior, cache consistency, rate limiting, delete semantics, CI/infra, sensitive logging, dependency changes) specifically called out as requiring engineer review beyond a passing test suite. Full policy and rationale: [`docs/ai-engineering-log.md`](docs/ai-engineering-log.md#secure-ai-usage).

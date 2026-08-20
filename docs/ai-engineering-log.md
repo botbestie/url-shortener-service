@@ -48,6 +48,13 @@ below) rather than from a test failure.
 | Documentation accuracy pass (this revision) | Asked to remove unsupported absolute claims and separate evidenced from reconstructed history | Reviewed every doc file for phrases like "no races," "never blocks" (unqualified), "can't be guessed" | Accepted | Accepted | This file and its siblings under `docs/`, revised in place |
 | `ownerId` exposure review | Asked to determine whether `GET /api/v1/urls/{shortCode}` (any authenticated user) should return `ownerId`, since the endpoint is deliberately wider-access than owner-only | Found: `UrlDetailsResponse` included `ownerId`, letting any authenticated user learn who created an arbitrary short link just by knowing its code — the same class of leak the endpoint's own javadoc already avoided for click stats, just missed for this field | Removed; verified low-risk first (grepped for all `ownerId` usages: one test assertion, no README dependency, no other consumer) | Fixed | Field removed from `UrlDetailsResponse`, `UrlService.getUrlDetails` updated; `UrlLifecycleIntegrationTest` updated to assert `$.ownerId` does not exist; full suite rerun green |
 | Gradle wrapper compatibility | Asked to pin the wrapper to a stable Gradle 8.x release compatible with Spring Boot 3.3.4, since the wrapper pointed at Gradle 9.3.0 | Pin to `gradle-8.10.2-bin.zip` | Accepted, with a real environment issue found during validation: Gradle 8.10.2's own daemon cannot run under this machine's default JDK 25 (`Unsupported class file major version 69`) | Accepted with modification | Confirmed by actually running `./gradlew --version`/`clean test`/`build` with `JAVA_HOME` pointed at an installed JDK 21 (matching the project's own toolchain requirement) — 62 tests, 0 failures, `BUILD SUCCESSFUL` |
+| Swagger/OpenAPI integration | Asked to add interactive API docs without touching controllers or the API contract | Add `springdoc-openapi-starter-webmvc-ui`, auto-discover existing `@RestController`s, add a global JWT bearer security scheme via a dedicated `OpenApiConfig` bean | Accepted, then corrected once for accuracy: the global security scheme initially made every operation show as requiring a JWT in Swagger UI, including the two genuinely public ones (`POST /api/v1/auth/token`, `GET /{shortCode}`) | Accepted with modification | Fixed with an `OperationCustomizer` bean that clears the inherited security requirement for those two handler methods specifically; proven against the live `/v3/api-docs` output, not just the customizer's own logic — `SecurityLockdownIntegrationTest.openApiSecurityMetadataMatchesSecurityConfigsActualAllowlist` |
+| DTO `@Schema` example resolution | Swagger UI's "Try it out" defaulted every String field to the literal placeholder `"string"`, which fails `UrlValidationService`'s scheme check on `POST /api/v1/urls` | Per-field `@Schema(example=...)` on each `CreateUrlRequest`/`TokenRequest` record component | **Compiled correctly** (verified via reflection: the annotation was present on the field, accessor method, and constructor parameter) **but not reflected in the generated `/v3/api-docs` schema** — a real springdoc 2.6.0/swagger-core 2.2.22 limitation with Java records, not a mistake in applying the annotation | Rejected → alternative implemented | Switched to one type-level `@Schema(example = "{ ...whole JSON object... }")` per record; confirmed present in `/v3/api-docs` after the fix, both before and after a later date-value update |
+| Secure AI usage policy documentation | Asked to document what AI assistance was and wasn't given access to during this assessment | Add an explicit "Secure AI Usage" section stating AI assistance was restricted to source code, synthetic/local data, and documentation, and that production secrets/credentials/customer data were not intentionally supplied | Accepted, framed explicitly as an engineering policy statement rather than forensic proof (an AI session cannot itself attest to what a human did or didn't type into it) | Accepted | This section of this file, `final-engineering-summary.md`, and a summary in `README.md`; cross-checked against the repository's own confidentiality grep (no credential-shaped strings found except the flagged local-dev JWT placeholder) |
+| Engineer sign-off policy documentation | Asked to make explicit that AI output isn't accepted just because it compiles/passes tests | Document the `Requirement → ... → Engineer sign-off → Accepted change` flow and the specific high-impact change categories (auth, JWT config, schema, API contracts, transactions, concurrency, cache consistency, rate limiting, deletes, infra/CI, sensitive logging, dependencies) that require it | Accepted | Accepted | Same three files as above; the categories listed are all things this project's own history (this table) actually touched, not a generic checklist copied in |
+| Performance smoke-test setup | Asked for a lightweight local performance signal for the redirect path, preferring existing tools over new dependencies | Checked for `hey`/`wrk`/`ab` in that preference order; only `ab` was present | Accepted; initial 500-request/concurrency-10 run (as originally suggested) revealed the anonymous rate limiter (30/min) dominates a burst that size, so most of the 500 requests measured 429-rejection latency, not redirect latency | Accepted with modification | `scripts/performance-smoke-test.sh` resized to fit under the rate-limit budget for the two latency scenarios, with a third scenario added specifically to test the burst/rate-limit case honestly; real `ab` output for all three captured in [`performance-validation.md`](performance-validation.md), including the original 500/10 run's numbers (not discarded, presented with the explanation of why it was replaced) |
+| Static-analysis quality gate | Asked to add one lightweight lint/static-analysis tool if it wouldn't destabilize the build | Add Checkstyle with a small, project-specific ruleset rather than Google's/Sun's full style guide | Accepted; ran `checkstyleMain` against the existing codebase before committing to the config to confirm it wasn't going to produce a wall of cosmetic failures | Accepted | `./gradlew checkstyleMain` → 0 violations against the existing codebase; wired into `check`/`build` via the standard Gradle `checkstyle` plugin lifecycle, confirmed via `--dry-run` task-graph inspection that it doesn't cause the test suite to run twice |
+| CI quality-gate update | Asked to add the new static-analysis gate to CI if one exists | Insert a `Static analysis (Checkstyle)` step between "Set up Gradle" and "Run tests" in the existing workflow | Accepted | Accepted | `.github/workflows/build.yml` updated minimally (one new step, existing steps unchanged); YAML syntax validated locally (not yet observed running on a live GitHub Actions run as of this table entry) |
 
 ## Retrospective traceability — original build
 
@@ -132,3 +139,89 @@ is a stronger claim than the review supports. Accurate framing:
 > [`testing-strategy.md`](testing-strategy.md) for exactly what those scenarios cover). This
 > is not a claim that no other issues exist anywhere in the codebase — only that none were
 > found in the scope reviewed.
+
+## Secure AI Usage
+
+This is stated as the engineering policy actually applied during this assessment, not as a
+claim provable from repository artifacts alone (an AI assistant's own session cannot attest
+to what was or wasn't typed into it by the human operating it) — framed accordingly rather
+than as forensic evidence.
+
+> AI assistance was restricted to source code, synthetic/local test data, architecture
+> reasoning, documentation, and development artifacts appropriate for the assessment.
+>
+> Production credentials, customer data, production access tokens, private keys, production
+> secrets, and proprietary production datasets were not intentionally supplied to the AI
+> assistant.
+>
+> Application secrets remain externalized through environment variables/configuration
+> (`application.yml`'s `${VAR:default}` pattern, `.env`/`.gitignore` — see
+> [`risks-and-tradeoffs.md`](risks-and-tradeoffs.md)) rather than embedded in prompts or
+> committed source code.
+>
+> AI-generated changes were treated as candidate engineering output, not trusted output.
+> Changes were reviewed and validated before acceptance — see "Engineer Approval and Human
+> Sign-Off" below for the process this actually followed in this session.
+
+What the repository *does* support this with: no `.env` file, no `application-secrets.yml`,
+and no credential-shaped string is present anywhere in this repository (verified by the
+confidentiality grep in this pass — see
+[`final-engineering-summary.md`](final-engineering-summary.md)); the only secret-shaped value
+committed anywhere is the explicitly-flagged, non-production local-dev JWT placeholder in
+`application.yml`, which `JwtDecoderConfig` now refuses to run past a minimum-length check on
+and warns loudly about if left unchanged (see the JWT rows earlier in this log).
+
+## Engineer Approval and Human Sign-Off
+
+AI-generated or AI-assisted changes are not treated as accepted merely because they compile,
+pass a unit test, or look syntactically correct. Every change in this repository — across all
+engineering-assessment passes — went through:
+
+```text
+Requirement
+  → Engineer analysis
+  → Task definition
+  → AI assistance
+  → Candidate change
+  → Automated validation
+  → Security/risk review
+  → Engineer sign-off
+  → Accepted change
+```
+
+**"Automated validation"** is `./gradlew clean test` and `./gradlew build` actually run and
+actually observed to pass before any change in this log is described as fixed or complete —
+never claimed without running, per the standing instruction that shaped every pass in this
+project (see the self-corrections in [`ai-evidence/05-test-debugging.md`](ai-evidence/05-test-debugging.md)
+for two concrete cases where that discipline caught a wrong test before it was reported as
+green).
+
+**"Security/risk review" and "Engineer sign-off"** are the human-in-the-loop steps that
+automated validation cannot substitute for. The following categories of change specifically
+require explicit engineer review beyond "it compiled and tests passed," because a passing
+test suite does not, by construction, prove these properties:
+
+- Authentication/authorization (`SecurityConfig`, `JwtAuthConverter`, ownership checks)
+- JWT/security configuration (`JwtIssuer`, `JwtDecoderConfig`, secret handling)
+- Database schema changes (Flyway migrations)
+- Public API contract changes (request/response DTOs, status codes, error shapes)
+- Transaction boundaries (`REQUIRES_NEW` isolation, what is and isn't atomic)
+- Concurrency behavior (the short-code collision retry loop, click-count updates)
+- Cache consistency (Redis fail-open behavior, the soft-delete/eviction race window)
+- Rate limiting (fail-open policy, client-IP identity)
+- Destructive/delete behavior (soft-delete semantics, what "deleted" actually means)
+- Infrastructure/configuration affecting availability (Gradle/JDK version, CI workflow)
+- Sensitive logging (JWT/secret redaction, what `GlobalExceptionHandler` does and doesn't
+  expose to clients)
+- Dependency/security changes (adding `springdoc-openapi`, pinning the Gradle wrapper)
+
+Every one of these categories was in fact touched during this project's engineering-assessment
+passes (see the rest of this log), and each was reasoned about explicitly rather than accepted
+on the strength of a green build alone — e.g. the client-IP trust fix, the JWT issuer
+validator, and the `ownerId` exposure removal were all judgment calls about what a passing
+test suite could *not* tell you was safe.
+
+> The engineer retains final responsibility for correctness, maintainability, security, and
+> production-readiness decisions. AI does not approve its own changes — every "Accepted,"
+> "Accepted with modification," and "Rejected" verdict in this log's tables is an engineering
+> decision, not an AI self-assessment.

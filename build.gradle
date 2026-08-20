@@ -1,6 +1,7 @@
 plugins {
     id 'java'
     id 'jacoco'
+    id 'checkstyle'
     id 'org.springframework.boot' version '3.3.4'
     id 'io.spring.dependency-management' version '1.1.6'
 }
@@ -90,4 +91,19 @@ jacocoTestReport {
         xml.required = true
         html.required = true
     }
+}
+
+// Lightweight static-analysis gate - a small, project-specific ruleset (see
+// config/checkstyle/checkstyle.xml), not an off-the-shelf strict style guide. Scoped to
+// main sources only: test code's conventions (heavy static imports, longer setup methods)
+// are reasonably different from production code's, and checking it wouldn't add
+// proportionate value for a project this size - see docs/testing-strategy.md.
+checkstyle {
+    toolVersion = '10.18.2'
+    configFile = file('config/checkstyle/checkstyle.xml')
+    maxWarnings = 0
+}
+
+checkstyleTest {
+    enabled = false
 }
