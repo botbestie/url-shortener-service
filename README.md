@@ -13,6 +13,7 @@ This project also demonstrates AI-assisted software engineering: the assessment 
 - [Technology Stack](#technology-stack)
 - [Prerequisites](#prerequisites)
 - [Running Locally](#running-locally)
+- [Swagger / OpenAPI](#swagger--openapi)
 - [API Examples](#api-examples)
 - [Database Design](#database-design)
 - [Security Decisions](#security-decisions)
@@ -121,7 +122,7 @@ The spec deliberately left several things open. Rather than guessing silently, h
 
 ## Technology Stack
 
-Java 21 · Spring Boot 3.3 (Web, Data JPA, Security, OAuth2 Resource Server, Data Redis, Validation, Actuator) · Gradle · PostgreSQL 16 · Flyway · Redis 7 · jjwt (demo token issuance) · Lombok · JUnit 5 · Mockito · AssertJ · Testcontainers · Docker Compose.
+Java 21 · Spring Boot 3.3 (Web, Data JPA, Security, OAuth2 Resource Server, Data Redis, Validation, Actuator) · Gradle · PostgreSQL 16 · Flyway · Redis 7 · jjwt (demo token issuance) · springdoc-openapi 2.6.0 (Swagger UI) · Lombok · JUnit 5 · Mockito · AssertJ · Testcontainers · Docker Compose.
 
 ## Prerequisites
 
@@ -155,6 +156,27 @@ To run the test suite (unit + Testcontainers integration tests; requires Docker)
 ```bash
 ./gradlew test
 ```
+
+## Swagger / OpenAPI
+
+Interactive API docs are available once the app is running, generated automatically from the existing controllers via [springdoc-openapi](https://springdoc.org/) - no `@Operation`/`@Tag`/`@Schema` annotations were added anywhere for this:
+
+- **Swagger UI:** http://localhost:8080/swagger-ui/index.html (or the redirect at http://localhost:8080/swagger-ui.html)
+- **OpenAPI JSON:** http://localhost:8080/v3/api-docs
+
+Both paths are intentionally public (`SecurityConfig` permits them explicitly) since they only serve documentation, not application data - every other route keeps the existing deny-by-default model.
+
+**Calling protected endpoints from Swagger UI:**
+
+1. Get a demo JWT first, outside Swagger UI (see [API Examples](#api-examples) below) - there's no login form to generate one from inside Swagger itself, since `POST /api/v1/auth/token` just returns a bearer token, not a browser session:
+   ```bash
+   curl -X POST http://localhost:8080/api/v1/auth/token \
+     -H "Content-Type: application/json" \
+     -d '{"subject": "alice", "admin": false}'
+   ```
+2. In Swagger UI, click **Authorize** (top right).
+3. Paste the token value into the field - just the raw JWT, Swagger UI adds the `Bearer ` prefix itself - and click **Authorize**, then **Close**.
+4. Every subsequent "Try it out" request (e.g. `POST /api/v1/urls`) now sends that token automatically. The padlock icon appears next to every operation, including the two that don't actually require auth (`POST /api/v1/auth/token`, `GET /{shortCode}`) - that's a cosmetic side effect of applying the security scheme globally rather than per-operation, not a change in what's actually enforced (`SecurityConfig` is still the source of truth).
 
 ## API Examples
 

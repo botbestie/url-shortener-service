@@ -56,6 +56,9 @@ dependencies {
     // --- Observability ---
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
+    // --- API documentation (OpenAPI/Swagger UI, auto-discovered from existing controllers) ---
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.6.0'
+
     // --- Boilerplate reduction ---
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'

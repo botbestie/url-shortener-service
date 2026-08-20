@@ -41,6 +41,10 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
+                        // API documentation only (springdoc-generated UI + spec JSON) - no application
+                        // data is served from these paths, so exposing them publicly is consistent
+                        // with this being documentation, not the API surface itself.
+                        .requestMatchers(HttpMethod.GET, "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/token").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/urls").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/urls/*/analytics").authenticated()

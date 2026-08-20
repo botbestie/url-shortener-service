@@ -64,6 +64,12 @@ app:
     authenticated-per-minute: ${RATE_LIMIT_AUTHENTICATED_PER_MINUTE:60}
     anonymous-per-minute: ${RATE_LIMIT_ANONYMOUS_PER_MINUTE:30}
 
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
 management:
   endpoints:
     web:

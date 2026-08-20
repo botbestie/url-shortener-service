@@ -15,7 +15,9 @@ import org.testcontainers.utility.DockerImageName;
 import java.util.List;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -85,5 +87,34 @@ class SecurityLockdownIntegrationTest extends AbstractIntegrationTest {
         String token = jwtIssuer.issue("user-1", List.of("USER"));
         mockMvc.perform(put("/api/v1/urls/abc1234").header("Authorization", "Bearer " + token))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void swaggerUiIsPubliclyAccessibleWithoutAuthentication() throws Exception {
+        mockMvc.perform(get("/swagger-ui/index.html"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void apiDocsIsPubliclyAccessibleAndListsAllExistingEndpoints() throws Exception {
+        // Proves auto-discovery (no @Operation/@Tag annotations anywhere in the controllers)
+        // actually picked up every existing endpoint, not just that the JSON is reachable.
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/urls'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/urls/{shortCode}'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/urls/{shortCode}'].delete").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/urls/{shortCode}/analytics'].get").exists())
+                .andExpect(jsonPath("$.paths['/{shortCode}'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/token'].post").exists());
+    }
+
+    @Test
+    void addingSwaggerDidNotWeakenExistingEndpointProtection() throws Exception {
+        // Same assertion UrlControllerSecurityTest already makes at the @WebMvcTest slice level;
+        // repeated here against the full security chain (real JwtDecoder, real filter order)
+        // specifically to prove the new permitAll rules didn't accidentally widen anything else.
+        mockMvc.perform(post("/api/v1/urls"))
+                .andExpect(status().isUnauthorized());
     }
 }
