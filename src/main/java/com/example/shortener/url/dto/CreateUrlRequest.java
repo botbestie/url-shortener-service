@@ -31,7 +31,7 @@ import java.time.Instant;
         {
           "url": "https://www.example.com/products/123",
           "customAlias": "my-custom-alias",
-          "expiresAt": "2026-12-31T23:59:59Z"
+          "expiresAt": "2028-12-31T23:59:59Z"
         }""")
 public record CreateUrlRequest(
 

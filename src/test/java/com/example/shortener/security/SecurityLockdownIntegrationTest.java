@@ -14,6 +14,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.util.List;
 
+import static org.hamcrest.Matchers.empty;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -116,5 +117,27 @@ class SecurityLockdownIntegrationTest extends AbstractIntegrationTest {
         // specifically to prove the new permitAll rules didn't accidentally widen anything else.
         mockMvc.perform(post("/api/v1/urls"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void openApiSecurityMetadataMatchesSecurityConfigsActualAllowlist() throws Exception {
+        // OpenApiConfig's OpenAPI bean applies bearerAuth as the document-level default
+        // security requirement, which every operation inherits unless it explicitly
+        // overrides it. The OperationCustomizer bean sets an explicit empty security list
+        // (security: []) on AuthController/RedirectController's two public handlers only,
+        // which per the OpenAPI spec overrides the inherited default to "no auth required"
+        // for just those two - proven here directly against the generated spec.
+        //
+        // POST /api/v1/urls deliberately has no per-operation "security" key at all (not an
+        // empty one) - springdoc doesn't materialize the inherited default onto every
+        // operation, it just omits the field and lets OpenAPI's inheritance rule apply, so
+        // "still protected" is proven by confirming (a) no override is present here and
+        // (b) the document-level default it inherits is in fact bearerAuth.
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/token'].post.security", empty()))
+                .andExpect(jsonPath("$.paths['/{shortCode}'].get.security", empty()))
+                .andExpect(jsonPath("$.paths['/api/v1/urls'].post.security").doesNotExist())
+                .andExpect(jsonPath("$.security[0].bearerAuth").exists());
     }
 }

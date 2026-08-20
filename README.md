@@ -159,7 +159,7 @@ To run the test suite (unit + Testcontainers integration tests; requires Docker)
 
 ## Swagger / OpenAPI
 
-Interactive API docs are available once the app is running, generated automatically from the existing controllers via [springdoc-openapi](https://springdoc.org/) - no `@Operation`/`@Tag`/`@Schema` annotations were added anywhere for this:
+Swagger/OpenAPI is generated automatically from the existing controllers without controller-level OpenAPI annotations. DTO-level `@Schema` examples are used only to improve Swagger request examples (`CreateUrlRequest`, `TokenRequest` - see the javadoc on those classes for why a type-level example is used instead of per-field examples):
 
 - **Swagger UI:** http://localhost:8080/swagger-ui/index.html (or the redirect at http://localhost:8080/swagger-ui.html)
 - **OpenAPI JSON:** http://localhost:8080/v3/api-docs
@@ -176,7 +176,7 @@ Both paths are intentionally public (`SecurityConfig` permits them explicitly) s
    ```
 2. In Swagger UI, click **Authorize** (top right).
 3. Paste the token value into the field - just the raw JWT, Swagger UI adds the `Bearer ` prefix itself - and click **Authorize**, then **Close**.
-4. Every subsequent "Try it out" request (e.g. `POST /api/v1/urls`) now sends that token automatically. The padlock icon appears next to every operation, including the two that don't actually require auth (`POST /api/v1/auth/token`, `GET /{shortCode}`) - that's a cosmetic side effect of applying the security scheme globally rather than per-operation, not a change in what's actually enforced (`SecurityConfig` is still the source of truth).
+4. Every subsequent "Try it out" request (e.g. `POST /api/v1/urls`) now sends that token automatically. The padlock icon appears only on operations that actually require it - `OpenApiConfig`'s `OperationCustomizer` bean clears the security requirement specifically for `POST /api/v1/auth/token` and `GET /{shortCode}`, so Swagger's display matches `SecurityConfig`'s actual allowlist rather than showing every operation as protected.
 
 ## API Examples
 
@@ -200,7 +200,7 @@ curl -X POST http://localhost:8080/api/v1/urls \
   -d '{
         "url": "https://www.example.com/products/123",
         "customAlias": null,
-        "expiresAt": "2026-09-30T23:59:59Z"
+        "expiresAt": "2028-12-31T23:59:59Z"
       }'
 ```
 
@@ -210,7 +210,7 @@ curl -X POST http://localhost:8080/api/v1/urls \
   "shortUrl": "http://localhost:8080/Sj7QJ9U",
   "originalUrl": "https://www.example.com/products/123",
   "createdAt": "2026-08-19T14:59:37.788277Z",
-  "expiresAt": "2026-09-30T23:59:59Z"
+  "expiresAt": "2028-12-31T23:59:59Z"
 }
 ```
 
